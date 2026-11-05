@@ -133,6 +133,7 @@ export class OrdersService {
     }
 
     async createOrder(data: CreateOrderDto) {
+        await this.prisma.assertOpen();
         // Consultas de precios en paralelo para responder más rápido
         const [menuItems, promotions] = await Promise.all([
             this.prisma.menuItem.findMany({

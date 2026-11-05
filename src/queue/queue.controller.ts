@@ -117,7 +117,7 @@ export class QueueController {
     }
 
     @Post('play/:id')
-    @Public()
+    @Roles(UserRole.OWNER, UserRole.WORKER)
     async playSong(@Param('id') id: string) {
         const song = await this.queueService.playSong(id);
         this.eventsGateway.emitQueueUpdated();
@@ -125,7 +125,7 @@ export class QueueController {
     }
 
     @Post('next')
-    @Public()
+    @Roles(UserRole.OWNER, UserRole.WORKER)
     async completeSong(@Body() body: { currentId: string }) {
         const result = await this.queueService.completeSong(body.currentId);
         this.eventsGateway.emitPlayNext(result.nextSong);
@@ -198,7 +198,7 @@ export class QueueController {
     }
 
     @Post('autoplay-add')
-    @Public()
+    @Roles(UserRole.OWNER, UserRole.WORKER)
     async addAutoplaySong(@Body() body: AddDirectDto) {
         const song = await this.queueService.addDirect({
             ...body,

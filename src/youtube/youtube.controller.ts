@@ -2,6 +2,8 @@ import { Controller, Get, Post, Query, UseGuards, Request } from '@nestjs/common
 import { YouTubeService } from './youtube.service';
 import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { Public } from '../common/decorators/public.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { UserRole } from '@prisma/client';
 
 @Controller('youtube')
 export class YouTubeController {
@@ -24,8 +26,7 @@ export class YouTubeController {
     }
 
     @Post('refresh-nodes')
-    @Public()
-    @UseGuards(OptionalJwtAuthGuard)
+    @Roles(UserRole.OWNER, UserRole.WORKER)
     async refreshNodes() {
         return this.youtubeService.refreshNodesFromPublicLists();
     }

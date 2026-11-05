@@ -1,32 +1,6 @@
-// Pricing utility for calculating order totals
-// Uses menu prices from the database, falls back to hardcoded for known cocktails
+import { BadRequestException } from '@nestjs/common';
 
-// Cocktail categories (fallback when menu price not available)
-const CLASICOS = [
-    'Mojito', 'Chilcano', 'Laguna Azul', 'Orgasmo',
-    'Tinto de Verano', 'Piña Colada', 'Cuba Libre', 'Machupicchu',
-];
-
-const DE_AUTOR = [
-    'Margañaña', 'Biffer Pink', 'Tentacione Emiliani',
-    'Gaviota', 'Resina Sagrada', 'Espíritu Antiguo',
-];
-
-const CERVEZAS = ['Pilsen'];
-
-const FALLBACK_PRICES: Record<string, number> = {
-    CLASICOS: 20,
-    DE_AUTOR: 25,
-    CERVEZAS: 10,
-};
-
-function getFallbackPrice(name: string): number | null {
-    const baseName = name.split(' -')[0].trim();
-    if (CLASICOS.includes(baseName)) return FALLBACK_PRICES.CLASICOS;
-    if (DE_AUTOR.includes(baseName)) return FALLBACK_PRICES.DE_AUTOR;
-    if (CERVEZAS.includes(baseName)) return FALLBACK_PRICES.CERVEZAS;
-    return null;
-}
+// Los precios salen de la base de datos (menu y promociones); aqui no hay precios fijos.
 
 /**
  * Calculates the total price for an order.
@@ -35,8 +9,7 @@ function getFallbackPrice(name: string): number | null {
  *  - Items matching a promotion title → use the promotion's fixed price
  *    (e.g. "2 Cócteles por S/ 35 (...)" → S/ 35)
  *  - Items with a known menu price (passed via menuPriceMap) → quantity × price
- *  - Fallback to hardcoded cocktail prices
- *  - Unknown items → 0
+ *  - Unknown items → BadRequestException
  */
 export function calculateOrderPrice(
     items: Array<{ name: string; quantity: number }>,
@@ -49,39 +22,25 @@ export function calculateOrderPrice(
         const name = item.name.trim();
         const qty = item.quantity || 0;
 
-        // 1. Check if the item name starts with a promotion title
-        if (promotionPriceMap) {
-            for (const [promoTitle, promoPrice] of Object.entries(promotionPriceMap)) {
-                if (name.startsWith(promoTitle + ' (') || name === promoTitle) {
-                    total += promoPrice * qty;
-                    break;
-                }
-            }
-            // If matched a promo, skip further price lookup
-            if (total > 0 && Object.keys(promotionPriceMap).some(k => name.startsWith(k))) {
-                continue;
-            }
+        // 1. Promotion: exact title or "title (detalle)"
+        const promoTitle = promotionPriceMap
+            ? Object.keys(promotionPriceMap).find((t) => name === t || name.startsWith(t + ' ('))
+            : undefined;
+        if (promoTitle !== undefined) {
+            total += promotionPriceMap![promoTitle] * qty;
+            continue;
         }
 
-        // 2. Check menu price map (exact match or base name match)
-        if (menuPriceMap) {
-            if (menuPriceMap[name] !== undefined) {
-                total += menuPriceMap[name] * qty;
-                continue;
-            }
-            // Try base name (strip variant suffix)
-            const baseName = name.split(' -')[0].trim();
-            if (menuPriceMap[baseName] !== undefined) {
-                total += menuPriceMap[baseName] * qty;
-                continue;
-            }
+        // 2. Menu price (exact name or base name without variant suffix)
+        const baseName = name.split(' -')[0].trim();
+        const menuPrice = menuPriceMap?.[name] ?? menuPriceMap?.[baseName];
+        if (menuPrice !== undefined) {
+            total += menuPrice * qty;
+            continue;
         }
 
-        // 3. Fallback to hardcoded prices
-        const fallback = getFallbackPrice(name);
-        if (fallback !== null) {
-            total += fallback * qty;
-        }
+        // Public endpoint: an unknown name would be charged 0, so refuse it.
+        throw new BadRequestException(`Producto no disponible: ${name}`);
     }
 
     return total;

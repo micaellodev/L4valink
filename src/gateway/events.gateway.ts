@@ -9,9 +9,7 @@ import { Logger, UseGuards } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { WsJwtGuard } from '../auth/ws-jwt.guard';
 
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-    ? process.env.ALLOWED_ORIGINS.split(',')
-    : ['http://localhost:3000'];
+const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').filter(Boolean);
 
 @WebSocketGateway({
     cors: {
@@ -72,6 +70,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     @SubscribeMessage('playback_progress')
+    @UseGuards(WsJwtGuard)
     handlePlaybackProgress(client: Socket, data: any) {
         this.server.emit('playback_progress', data);
     }

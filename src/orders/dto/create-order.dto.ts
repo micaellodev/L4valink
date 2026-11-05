@@ -1,9 +1,11 @@
-import { IsInt, IsString, IsOptional, ValidateNested, ArrayMinSize, MaxLength } from 'class-validator';
+import { IsInt, IsString, IsOptional, ValidateNested, ArrayMinSize, ArrayMaxSize, Min, Max, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { OrderItemDto } from './order-item.dto';
 
 export class CreateOrderDto {
     @IsInt()
+    @Min(1)
+    @Max(50)
     tableNumber: number;
 
     @IsOptional()
@@ -19,5 +21,6 @@ export class CreateOrderDto {
     @ValidateNested({ each: true })
     @Type(() => OrderItemDto)
     @ArrayMinSize(1)
+    @ArrayMaxSize(30)
     items: OrderItemDto[];
 }

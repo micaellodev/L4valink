@@ -15,6 +15,17 @@ export class QueueService {
         private eventsGateway: EventsGateway
     ) { }
 
+    // Con varias mesas pidiendo a la vez, Postgres cancela una transaccion Serializable (P2034): se reintenta.
+    private async serializable<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+        for (let attempt = 1; ; attempt++) {
+            try {
+                return await this.prisma.$transaction(fn, { isolationLevel: 'Serializable' });
+            } catch (e: any) {
+                if (e?.code !== 'P2034' || attempt >= 3) throw e;
+            }
+        }
+    }
+
     getTimerEnabled() {
         return this.timerEnabled;
     }
@@ -42,7 +53,8 @@ export class QueueService {
         requestedBy?: string;
         comments?: string;
     }) {
-        return this.prisma.$transaction(async (tx) => {
+        await this.prisma.assertOpen();
+        return this.serializable(async (tx) => {
             const maxOrder = await tx.queueItem.findFirst({
                 where: { status: 'PENDING' },
                 orderBy: { order: 'desc' },
@@ -58,7 +70,7 @@ export class QueueService {
                     order: nextOrder,
                 },
             });
-        }, { isolationLevel: 'Serializable' });
+        });
     }
 
     async addDirect(data: {
@@ -68,7 +80,7 @@ export class QueueService {
         duration: string;
         addedBy: string;
     }) {
-        return this.prisma.$transaction(async (tx) => {
+        return this.serializable(async (tx) => {
             const maxOrder = await tx.queueItem.findFirst({
                 where: { status: 'APPROVED' },
                 orderBy: { order: 'desc' },
@@ -89,11 +101,11 @@ export class QueueService {
                     order: nextOrder,
                 },
             });
-        }, { isolationLevel: 'Serializable' });
+        });
     }
 
     async approveSong(id: string) {
-        return this.prisma.$transaction(async (tx) => {
+        return this.serializable(async (tx) => {
             const maxOrder = await tx.queueItem.findFirst({
                 where: { status: 'APPROVED' },
                 orderBy: { order: 'desc' },
@@ -109,7 +121,7 @@ export class QueueService {
                     order: nextOrder,
                 },
             });
-        }, { isolationLevel: 'Serializable' });
+        });
     }
 
     async rejectSong(id: string) {

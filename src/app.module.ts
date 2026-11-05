@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
@@ -18,14 +18,16 @@ import { HealthModule } from './health/health.module';
 import { StorageModule } from './storage/storage.module';
 import { MenuModule } from './menu/menu.module';
 import { PromotionsModule } from './promotions/promotions.module';
+import { QrController } from './qr/qr.controller';
 
 @Module({
+    controllers: [QrController],
     imports: [
         ConfigModule.forRoot({ isGlobal: true }),
         ThrottlerModule.forRoot([
             {
                 ttl: 60000,
-                limit: 100,
+                limit: 600,
             },
         ]),
         ScheduleModule.forRoot(),
@@ -44,6 +46,10 @@ import { PromotionsModule } from './promotions/promotions.module';
     providers: [
         EventsGateway,
         SchedulerService,
+        {
+            provide: APP_GUARD,
+            useClass: ThrottlerGuard,
+        },
         {
             provide: APP_GUARD,
             useClass: JwtAuthGuard,

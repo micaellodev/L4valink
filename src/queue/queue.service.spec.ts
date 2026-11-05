@@ -19,6 +19,7 @@ describe('QueueService', () => {
 
         prisma = {
             $transaction: jest.fn(async (callback) => callback(txMock)),
+            assertOpen: jest.fn().mockResolvedValue(undefined),
             queueItem: {
                 update: jest.fn(),
                 findMany: jest.fn(),

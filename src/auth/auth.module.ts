@@ -15,7 +15,7 @@ import { WsJwtGuard } from './ws-jwt.guard';
             imports: [ConfigModule],
             useFactory: (configService: ConfigService) => ({
                 secret: configService.getOrThrow<string>('JWT_SECRET'),
-                signOptions: { expiresIn: '24h' },
+                signOptions: { expiresIn: '12h' },
             }),
             inject: [ConfigService],
         }),

@@ -16,9 +16,10 @@ async function bootstrap() {
         server.disable('x-powered-by');
     }
 
-    const allowedOrigins = process.env.ALLOWED_ORIGINS
-        ? process.env.ALLOWED_ORIGINS.split(',')
-        : ['https://emilianipizzas.com'];
+    // Detras del proxy de Railway: sin esto todos los clientes comparten una IP y el limite de intentos los bloquea a todos.
+    server.set('trust proxy', 1);
+
+    const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').filter(Boolean);
 
     app.enableCors({
         origin: allowedOrigins,

@@ -19,15 +19,14 @@
         "db:push": "bun x prisma db push",
         "db:generate": "bunx prisma generate",
         "db:seed": "bun run prisma/seed.ts",
-    "postinstall": "bunx prisma generate"
-  },
-  "prisma": {
-    "seed": "bun run prisma/seed.ts"
-  },
+        "postinstall": "bunx prisma generate"
+    },
+    "prisma": {
+        "seed": "bun run prisma/seed.ts"
+    },
     "dependencies": {
         "@aws-sdk/client-s3": "^3.1097.0",
         "@aws-sdk/lib-storage": "^3.1097.0",
-        "@libsql/client": "^0.17.0",
         "@nestjs/common": "^10.0.0",
         "@nestjs/config": "^4.0.4",
         "@nestjs/core": "^10.0.0",
@@ -45,13 +44,10 @@
         "bcryptjs": "^2.4.3",
         "class-transformer": "^0.5.1",
         "class-validator": "^0.15.1",
-        "escpos": "^3.0.0-alpha.6",
-        "escpos-usb": "^3.0.0-alpha.4",
         "helmet": "^8.3.0",
         "passport": "^0.7.0",
         "passport-jwt": "^4.0.1",
         "pdfkit": "^0.17.2",
-        "pg": "^8.18.0",
         "reflect-metadata": "^0.2.0",
         "rxjs": "^7.8.1",
         "socket.io": "^4.7.0",

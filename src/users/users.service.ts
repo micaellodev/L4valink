@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { User, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
@@ -34,6 +34,9 @@ export class UsersService {
     }
 
     async deleteUser(id: string): Promise<User> {
+        const user = await this.prisma.user.findUnique({ where: { id } });
+        if (!user) throw new NotFoundException('Usuario no encontrado');
+        if (user.role === UserRole.OWNER) throw new ForbiddenException('No se puede borrar a un dueño');
         return this.prisma.user.delete({
             where: { id },
         });

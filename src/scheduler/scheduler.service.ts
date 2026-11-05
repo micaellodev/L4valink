@@ -10,7 +10,7 @@ export class SchedulerService {
 
     // Auto-close Sundays to Thursdays at 12:00 AM (Monday-Friday 00:00)
     // Runs at 00:00 every Monday, Tuesday, Wednesday, Thursday, Friday
-    @Cron('0 0 * * 1-5')
+    @Cron('0 0 * * 1-5', { timeZone: 'America/Lima' })
     async handleAutoCloseWeekdays() {
         this.logger.log('Executing auto-close for weekday schedule...');
         await this.lockSystem(true);
@@ -18,14 +18,14 @@ export class SchedulerService {
 
     // Auto-close Fridays and Saturdays at 3:00 AM (Saturday-Sunday 03:00)
     // Runs at 03:00 every Saturday and Sunday
-    @Cron('0 3 * * 0,6')
+    @Cron('0 3 * * 0,6', { timeZone: 'America/Lima' })
     async handleAutoCloseWeekend() {
         this.logger.log('Executing auto-close for weekend schedule...');
         await this.lockSystem(true);
     }
 
     // Auto-open daily at 5:00 PM (17:00)
-    @Cron('0 17 * * *')
+    @Cron('0 17 * * *', { timeZone: 'America/Lima' })
     async handleAutoOpen() {
         this.logger.log('Executing auto-open schedule...');
         await this.lockSystem(false);

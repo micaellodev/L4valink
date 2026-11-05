@@ -1,4 +1,4 @@
-import { IsString, IsInt, MinLength, MaxLength, IsOptional } from 'class-validator';
+import { IsString, IsInt, Min, Max, MinLength, MaxLength, IsOptional } from 'class-validator';
 
 export class OrderItemDto {
     @IsString()
@@ -7,6 +7,8 @@ export class OrderItemDto {
     name: string;
 
     @IsInt()
+    @Min(1)
+    @Max(20)
     quantity: number;
 
     @IsOptional()
