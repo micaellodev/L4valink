@@ -77,7 +77,7 @@ export class QueueService {
             if (await tx.queueItem.count({ where: { youtubeId: data.youtubeId, status: active } })) {
                 throw new ConflictException('Esa cancion ya esta en la cola');
             }
-            if ((await tx.queueItem.count({ where: { requestedByTable: data.requestedByTable, status: 'PENDING' } })) >= MAX_PENDING_PER_TABLE) {
+            if (data.requestedByTable > 0 && (await tx.queueItem.count({ where: { requestedByTable: data.requestedByTable, status: 'PENDING' } })) >= MAX_PENDING_PER_TABLE) {
                 throw new BadRequestException(`Tu mesa ya tiene ${MAX_PENDING_PER_TABLE} canciones esperando aprobacion`);
             }
 
@@ -340,6 +340,8 @@ export class QueueService {
                 data: { closedAt: new Date(), closedBy: closedByUsername || 'System' },
             }),
             this.prisma.tableSession.deleteMany({ where: { tableNumber } }),
+            // Sin esto el croquis sigue mostrando la mesa: se calcula con las canciones que dejo en la cola. La que suena termina sola.
+            this.prisma.queueItem.deleteMany({ where: { requestedByTable: tableNumber, status: { in: ['PENDING', 'APPROVED'] } } }),
             this.prisma.order.updateMany({
                 where: { tableNumber, status: { in: ['PENDING', 'COMPLETED'] } },
                 data: { status: 'CLOSED' },
@@ -349,6 +351,7 @@ export class QueueService {
         // Avisa a los celulares de esa mesa para limpiar su estado (nombre guardado)
         this.eventsGateway.emitResetTable(tableNumber);
         this.eventsGateway.emitTablesUpdate();
+        this.eventsGateway.emitQueueUpdated();
         return { success: true };
     }
 

@@ -22,7 +22,7 @@ export class RequestSongDto {
     duration: string;
 
     @IsInt()
-    @Min(1)
+    @Min(0) // 0 = pedido del personal desde el dashboard
     @Max(MAX_TABLES)
     requestedByTable: number;
 
