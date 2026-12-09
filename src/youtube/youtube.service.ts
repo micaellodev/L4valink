@@ -325,6 +325,8 @@ export class YouTubeService {
         const normalizedQuery = query.trim();
         let results = await this.searchWithPrimary(normalizedQuery, isUnrestricted);
 
+        // null = fallaron youtube-sr y todos los nodos: unico caso en que se gasta la API oficial (100 unidades por busqueda, ~100/dia).
+        if (results === null) return this.searchWithYouTubeDataApi(normalizedQuery, isUnrestricted);
         if (results.length > 0) return results;
 
         // Si no hay resultados, probamos variantes de búsqueda
@@ -333,6 +335,7 @@ export class YouTubeService {
                 const variantQuery = `${normalizedQuery} ${variant}`;
                 this.logger.log(`[Search] Intentando variante: ${variantQuery}`);
                 results = await this.searchWithPrimary(variantQuery, true);
+                if (results === null) return this.searchWithYouTubeDataApi(variantQuery, true);
                 if (results.length > 0) return results;
             }
         }
@@ -340,13 +343,8 @@ export class YouTubeService {
         return [];
     }
 
-    private async searchWithPrimary(query: string, isUnrestricted: boolean): Promise<any[]> {
-        // Si hay API key de YouTube Data API, la usamos primero porque es más estable
-        if (this.YOUTUBE_API_KEY) {
-            const apiResults = await this.searchWithYouTubeDataApi(query, isUnrestricted);
-            if (apiResults.length > 0) return apiResults;
-        }
-
+    // Devuelve null si ningun metodo gratuito pudo buscar (distinto de [] = busqueda valida sin resultados).
+    private async searchWithPrimary(query: string, isUnrestricted: boolean): Promise<any[] | null> {
         try {
             const searchQuery = isUnrestricted ? query : (query.toLowerCase().includes('karaoke') ? query : `${query} karaoke`);
 
@@ -374,7 +372,7 @@ export class YouTubeService {
         }
     }
 
-    private async searchWithInvidious(query: string, isUnrestricted: boolean): Promise<any[]> {
+    private async searchWithInvidious(query: string, isUnrestricted: boolean): Promise<any[] | null> {
         const fallbackQuery = encodeURIComponent(query);
         const nodes = await this.getInvidiousNodes();
 
@@ -408,12 +406,8 @@ export class YouTubeService {
             }
         }
 
-        // --- PLAN C: Fallback con YouTube Data API v3 (más estable, requiere API key) ---
-        const apiResults = await this.searchWithYouTubeDataApi(query, isUnrestricted);
-        if (apiResults.length > 0) return apiResults;
-
-        this.logger.error('Todos los métodos de búsqueda fallaron. Retornando array vacío.');
-        return [];
+        this.logger.error('youtube-sr y todos los nodos fallaron.');
+        return null;
     }
 
     private async searchWithYouTubeDataApi(query: string, isUnrestricted: boolean): Promise<any[]> {
@@ -508,6 +502,24 @@ export class YouTubeService {
      * 5. Todos los nodos Piped configurados (intento desesperado).
      * 6. Si YOUTUBE_VERIFY_STRICT=false o no hay API key, se permite dejar pasar el video.
      */
+    // 'unavailable' solo si YouTube lo dice de forma definitiva: 404 = no existe o es privado, 401 = el dueno bloqueo reproducirlo fuera de YouTube.
+    // 'unknown' (YouTube no respondio y la API/los nodos tampoco confirman) NO es motivo para borrar: el reproductor salta los que fallen.
+    async checkPlayable(videoId: string): Promise<'ok' | 'unavailable' | 'unknown'> {
+        try {
+            const res = await fetch(
+                `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+                { signal: AbortSignal.timeout(5000) }
+            );
+            if (res.ok) return 'ok';
+            if (res.status === 401 || res.status === 404) return 'unavailable';
+        } catch (err) {
+            this.logger.debug(`[Playable] oEmbed fallo para ${videoId}: ${err.message}`);
+        }
+        // oEmbed no dio respuesta clara: API oficial (si hay clave) y nodos confirman que existe.
+        const verify = await this.verifyVideo(videoId).catch(() => null);
+        return verify?.available ? 'ok' : 'unknown';
+    }
+
     async verifyVideo(videoId: string): Promise<{ available: boolean; title?: string; duration?: string; reason?: string; method?: string }> {
         this.logger.log(`[Verify] Verificando video ${videoId}...`);
         const strict = this.configService.get<string>('YOUTUBE_VERIFY_STRICT') !== 'false';

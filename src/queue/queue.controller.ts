@@ -31,7 +31,17 @@ export class QueueController {
     async requestSong(@Body() body: RequestSongDto) {
         const song = await this.queueService.requestSong(body);
         this.eventsGateway.emitNewRequest(song);
+        void this.purgeIfUnplayable(song); // en segundo plano: no hace esperar al cliente
         return song;
+    }
+
+    // Revisa al entrar a la cola, no al sonar: una cancion que YouTube no deja reproducir se quita antes de que le toque.
+    private async purgeIfUnplayable(song: { id: string; youtubeId: string; title: string; requestedByTable: number }) {
+        try {
+            if ((await this.youtubeService.checkPlayable(song.youtubeId)) !== 'unavailable') return;
+            await this.queueService.deleteSong(song.id);
+            this.eventsGateway.emitSongRemoved({ title: song.title, tableNumber: song.requestedByTable, reason: 'YouTube no permite reproducirla' });
+        } catch { /* ya borrada o aprobada/reproducida a mano: nada que hacer */ }
     }
 
     @Post('add')

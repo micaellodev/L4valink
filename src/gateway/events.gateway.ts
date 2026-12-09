@@ -66,6 +66,11 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.server.to(STAFF_ROOM).emit('new_request', song);
     }
 
+    // Solo el personal: el panel avisa que se quito una cancion que YouTube no deja reproducir. Los clientes no se enteran.
+    emitSongRemoved(data: { title: string; tableNumber: number; reason: string }) {
+        this.server.to(STAFF_ROOM).emit('song_removed', data);
+    }
+
     emitQueueUpdated() {
         this.server.emit('queue_updated');
     }
