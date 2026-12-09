@@ -1,4 +1,5 @@
-import { IsInt, IsString, MinLength, IsOptional, Matches, MaxLength } from 'class-validator';
+import { MAX_TABLES } from '../../common/constants';
+import { IsInt, IsString, MinLength, IsOptional, Matches, MaxLength, Min, Max } from 'class-validator';
 
 export class RequestSongDto {
     @IsString()
@@ -17,9 +18,12 @@ export class RequestSongDto {
 
     @IsString()
     @MinLength(1)
+    @MaxLength(20)
     duration: string;
 
     @IsInt()
+    @Min(1)
+    @Max(MAX_TABLES)
     requestedByTable: number;
 
     @IsOptional()

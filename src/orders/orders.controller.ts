@@ -7,6 +7,8 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { STAFF_ROOM } from '../gateway/events.gateway';
+import { Throttle } from '@nestjs/throttler';
 
 @Controller('orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -20,10 +22,13 @@ export class OrdersController {
     // que WebSocket en redes móviles). Notifica al admin vía socket.
     @Post()
     @Public()
+    @Throttle({ default: { limit: 20, ttl: 60000 } })
     async createOrder(@Body() data: CreateOrderDto) {
-        const order = await this.ordersService.createOrder(data);
-        this.ordersGateway.server.emit('order:new', order);
-        this.ordersGateway.server.emit('tables_updated');
+        const { order, created } = await this.ordersService.createOrder(data);
+        if (created) {
+            this.ordersGateway.server.to(STAFF_ROOM).emit('order:new', order);
+            this.ordersGateway.server.emit('tables_updated');
+        }
         return { success: true, order };
     }
 
@@ -36,9 +41,9 @@ export class OrdersController {
         @Query('sellerName') sellerName?: string,
     ) {
         return this.ordersService.getSalesLog({
-            startDate: startDate ? new Date(startDate) : undefined,
-            endDate: endDate ? new Date(endDate) : undefined,
-            tableNumber: tableNumber ? parseInt(tableNumber) : undefined,
+            startDate,
+            endDate,
+            tableNumber: tableNumber ? parseInt(tableNumber, 10) || undefined : undefined,
             sellerName,
         });
     }
@@ -49,9 +54,6 @@ export class OrdersController {
         @Query('startDate') startDate?: string,
         @Query('endDate') endDate?: string,
     ) {
-        return this.ordersService.getTopBeverages(
-            startDate ? new Date(startDate) : undefined,
-            endDate ? new Date(endDate) : undefined,
-        );
+        return this.ordersService.getTopBeverages(startDate, endDate);
     }
 }

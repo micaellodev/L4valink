@@ -17,6 +17,7 @@ export class AddDirectDto {
 
     @IsString()
     @MinLength(1)
+    @MaxLength(20)
     duration: string;
 
     @IsOptional()

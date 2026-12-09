@@ -3,6 +3,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Order } from '@prisma/client';
 import * as net from 'net';
 
+// Texto del cliente: sin caracteres de control (ESC/POS los interpretaria como comandos de la impresora).
+const clean = (t?: string | null) => (t ?? '').replace(/[\x00-\x1F\x7F]/g, ' ').trim();
+
 @Injectable()
 export class PrinterService {
     private readonly logger = new Logger(PrinterService.name);
@@ -46,17 +49,17 @@ export class PrinterService {
         // Order Info
         buffer = Buffer.concat([buffer, Buffer.from(LEFT)]);
         buffer = Buffer.concat([buffer, Buffer.from(`Mesa: ${order.tableNumber}\n`)]);
-        buffer = Buffer.concat([buffer, Buffer.from(`Cliente: ${order.userName || 'Cliente'}\n`)]);
+        buffer = Buffer.concat([buffer, Buffer.from(`Cliente: ${clean(order.userName) || 'Cliente'}\n`)]);
         buffer = Buffer.concat([buffer, Buffer.from(`Fecha: ${new Date().toLocaleString()}\n`)]);
         buffer = Buffer.concat([buffer, Buffer.from("--------------------------------\n")]);
 
         // Items
         buffer = Buffer.concat([buffer, Buffer.from(BOLD_ON + "PRODUCTOS\n" + BOLD_OFF)]);
         items.forEach(item => {
-            const line = `${item.quantity}x ${item.name}\n`;
+            const line = `${item.quantity}x ${clean(item.name)}\n`;
             buffer = Buffer.concat([buffer, Buffer.from(line)]);
-            if (item.comments) {
-                buffer = Buffer.concat([buffer, Buffer.from(`  (${item.comments})\n`)]);
+            if (item.notes) {
+                buffer = Buffer.concat([buffer, Buffer.from(`  (${clean(item.notes)})\n`)]);
             }
         });
 
@@ -76,8 +79,8 @@ export class PrinterService {
         text += `Fecha: ${new Date().toLocaleString()}\n`;
         text += "--------------------------------\nPRODUCTOS\n";
         items.forEach(item => {
-            text += `${item.quantity}x ${item.name}\n`;
-            if (item.comments) text += `  (${item.comments})\n`;
+            text += `${item.quantity}x ${clean(item.name)}\n`;
+            if (item.notes) text += `  (${clean(item.notes)})\n`;
         });
         text += "--------------------------------\nGracias por su preferencia!\n\n\n";
         return text;

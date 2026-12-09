@@ -1,4 +1,4 @@
-import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateItemDto {
@@ -14,6 +14,7 @@ export class CreateItemDto {
 
     @IsNumber()
     @Min(0)
+    @Max(10000)
     @Type(() => Number)
     price: number;
 

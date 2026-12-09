@@ -1,13 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { QueueStatus } from '@prisma/client';
 
 import { EventsGateway } from '../gateway/events.gateway';
 
+const MAX_PENDING_PER_TABLE = 5;
+
 @Injectable()
 export class QueueService {
-    private timerEnabled = true;
-    private autoplayEnabled = false;
     private readonly logger = new Logger(QueueService.name);
 
     constructor(
@@ -26,22 +26,39 @@ export class QueueService {
         }
     }
 
-    getTimerEnabled() {
-        return this.timerEnabled;
+    // Id inexistente (P2025): 404 en vez de un 500 sin explicacion.
+    private async orNotFound<T>(op: Promise<T>): Promise<T> {
+        try {
+            return await op;
+        } catch (e: any) {
+            if (e?.code === 'P2025') throw new NotFoundException('Cancion no encontrada');
+            throw e;
+        }
     }
 
-    setTimerEnabled(enabled: boolean) {
-        this.timerEnabled = enabled;
-        return this.timerEnabled;
+    // Timer y autoplay viven en la tabla Settings: sobreviven a reinicios y a varias replicas.
+    private async getSettings() {
+        return (await this.prisma.settings.findFirst()) ?? this.prisma.settings.create({ data: {} });
     }
 
-    getAutoplayEnabled() {
-        return this.autoplayEnabled;
+    async getTimerEnabled() {
+        return (await this.getSettings()).timerEnabled;
     }
 
-    setAutoplayEnabled(enabled: boolean) {
-        this.autoplayEnabled = enabled;
-        return this.autoplayEnabled;
+    async setTimerEnabled(enabled: boolean) {
+        const s = await this.getSettings();
+        await this.prisma.settings.update({ where: { id: s.id }, data: { timerEnabled: enabled } });
+        return enabled;
+    }
+
+    async getAutoplayEnabled() {
+        return (await this.getSettings()).autoplayEnabled;
+    }
+
+    async setAutoplayEnabled(enabled: boolean) {
+        const s = await this.getSettings();
+        await this.prisma.settings.update({ where: { id: s.id }, data: { autoplayEnabled: enabled } });
+        return enabled;
     }
 
     async requestSong(data: {
@@ -55,6 +72,15 @@ export class QueueService {
     }) {
         await this.prisma.assertOpen();
         return this.serializable(async (tx) => {
+            // Anti-spam: una cancion no se repite mientras siga en la cola, y cada mesa tiene un maximo de pendientes.
+            const active = { in: ['PENDING', 'APPROVED', 'PLAYING'] as QueueStatus[] };
+            if (await tx.queueItem.count({ where: { youtubeId: data.youtubeId, status: active } })) {
+                throw new ConflictException('Esa cancion ya esta en la cola');
+            }
+            if ((await tx.queueItem.count({ where: { requestedByTable: data.requestedByTable, status: 'PENDING' } })) >= MAX_PENDING_PER_TABLE) {
+                throw new BadRequestException(`Tu mesa ya tiene ${MAX_PENDING_PER_TABLE} canciones esperando aprobacion`);
+            }
+
             const maxOrder = await tx.queueItem.findFirst({
                 where: { status: 'PENDING' },
                 orderBy: { order: 'desc' },
@@ -105,7 +131,7 @@ export class QueueService {
     }
 
     async approveSong(id: string) {
-        return this.serializable(async (tx) => {
+        return this.orNotFound(this.serializable(async (tx) => {
             const maxOrder = await tx.queueItem.findFirst({
                 where: { status: 'APPROVED' },
                 orderBy: { order: 'desc' },
@@ -121,20 +147,20 @@ export class QueueService {
                     order: nextOrder,
                 },
             });
-        });
+        }));
     }
 
     async rejectSong(id: string) {
-        return this.prisma.queueItem.update({
+        return this.orNotFound(this.prisma.queueItem.update({
             where: { id },
             data: { status: 'REJECTED' },
-        });
+        }));
     }
 
     async deleteSong(id: string) {
-        return this.prisma.queueItem.delete({
+        return this.orNotFound(this.prisma.queueItem.delete({
             where: { id },
-        });
+        }));
     }
 
     async getQueue() {
@@ -190,6 +216,11 @@ export class QueueService {
     }
 
     async playSong(id: string) {
+        // Si ya esta sonando (otro player abierto, doble clic) no se toca nada: evita saltar canciones.
+        const current = await this.prisma.queueItem.findUnique({ where: { id } });
+        if (!current) throw new NotFoundException('Cancion no encontrada');
+        if (current.status === 'PLAYING') return current;
+
         // Mark any OTHER currently playing song as finished
         await this.prisma.queueItem.updateMany({
             where: {
@@ -226,9 +257,10 @@ export class QueueService {
     }
 
     async reorderQueue(items: { id: string; order: number }[]) {
+        // updateMany: un id que ya no existe (cancion borrada) se ignora en vez de cancelar todo el reorden.
         await this.prisma.$transaction(
             items.map((item) =>
-                this.prisma.queueItem.update({
+                this.prisma.queueItem.updateMany({
                     where: { id: item.id },
                     data: { order: item.order },
                 }),
@@ -237,9 +269,11 @@ export class QueueService {
         return { success: true };
     }
     async getStats() {
-        const totalRequests = await this.prisma.queueItem.count();
-        const pendingRequests = await this.prisma.queueItem.count({ where: { status: 'PENDING' } });
-        const playedSongs = await this.prisma.queueItem.count({ where: { status: 'FINISHED' } });
+        const [totalRequests, pendingRequests, playedSongs] = await Promise.all([
+            this.prisma.queueItem.count(),
+            this.prisma.queueItem.count({ where: { status: 'PENDING' } }),
+            this.prisma.queueItem.count({ where: { status: 'FINISHED' } }),
+        ]);
 
         const topSongs = await this.prisma.queueItem.groupBy({
             by: ['title', 'youtubeId', 'channelTitle', 'duration'],
@@ -272,33 +306,20 @@ export class QueueService {
     // Table Session Management
 
     async joinTable(tableNumber: number, userName: string) {
-        // Check if session already exists
-        const existingSession = await this.prisma.tableSession.findUnique({
-            where: { tableNumber },
+        // skipDuplicates: dos celulares de la misma mesa a la vez no chocan; solo el primero abre sesion y log.
+        const opened = await this.prisma.tableSession.createMany({
+            data: [{ tableNumber, userName }],
+            skipDuplicates: true,
         });
 
-        if (existingSession) {
-            return existingSession;
+        if (opened.count > 0) {
+            await this.prisma.tableLog.create({
+                data: { tableNumber, customerName: userName, openedBy: 'Customer' },
+            });
+            this.eventsGateway.emitTablesUpdate();
         }
 
-        const session = await this.prisma.tableSession.create({
-            data: {
-                tableNumber,
-                userName,
-            },
-        });
-
-        // Log table opening
-        await this.prisma.tableLog.create({
-            data: {
-                tableNumber,
-                customerName: userName,
-                openedBy: 'Customer', // Default to Customer for now
-            },
-        });
-
-        this.eventsGateway.emitTablesUpdate();
-        return session;
+        return this.prisma.tableSession.findUniqueOrThrow({ where: { tableNumber } });
     }
 
     async getTableSession(tableNumber: number) {
@@ -311,51 +332,22 @@ export class QueueService {
         return this.prisma.tableSession.findMany();
     }
 
+    // Cierra la mesa en una sola transaccion: log, sesion y pedidos. O pasa todo o no pasa nada.
     async resetTable(tableNumber: number, closedByUsername?: string) {
-        // Log table closing
-        try {
-            // Find active log (where closedAt is null) for this table
-            // We order by openedAt desc to get the latest one
-            const activeLog = await this.prisma.tableLog.findFirst({
-                where: {
-                    tableNumber,
-                    closedAt: null,
-                },
-                orderBy: {
-                    openedAt: 'desc',
-                },
-            });
+        await this.prisma.$transaction([
+            this.prisma.tableLog.updateMany({
+                where: { tableNumber, closedAt: null },
+                data: { closedAt: new Date(), closedBy: closedByUsername || 'System' },
+            }),
+            this.prisma.tableSession.deleteMany({ where: { tableNumber } }),
+            this.prisma.order.updateMany({
+                where: { tableNumber, status: { in: ['PENDING', 'COMPLETED'] } },
+                data: { status: 'CLOSED' },
+            }),
+        ]);
 
-            if (activeLog) {
-                await this.prisma.tableLog.update({
-                    where: { id: activeLog.id },
-                    data: {
-                        closedAt: new Date(),
-                        closedBy: closedByUsername || 'System',
-                    },
-                });
-            }
-        } catch (e) {
-            this.logger.error('Error logging table close', e);
-        }
-
-        // Delete session
-        try {
-            await this.prisma.tableSession.delete({
-                where: { tableNumber },
-            });
-        } catch (e) {
-            // Ignore if already deleted
-        }
-
-        // Notify clients that this specific table was reset so they can
-        // immediately clear UI/state (for example, stored user name)
-        try {
-            this.eventsGateway.emitResetTable(tableNumber);
-        } catch (e) {
-            this.logger.error('Error emitting reset_table event', e);
-        }
-
+        // Avisa a los celulares de esa mesa para limpiar su estado (nombre guardado)
+        this.eventsGateway.emitResetTable(tableNumber);
         this.eventsGateway.emitTablesUpdate();
         return { success: true };
     }

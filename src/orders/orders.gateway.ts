@@ -8,6 +8,7 @@ import { UseGuards } from '@nestjs/common';
 import { Server } from 'socket.io';
 import { OrdersService } from './orders.service';
 import { WsJwtGuard } from '../auth/ws-jwt.guard';
+import { STAFF_ROOM } from '../gateway/events.gateway';
 
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').filter(Boolean);
 
@@ -33,7 +34,7 @@ export class OrdersGateway {
     @UseGuards(WsJwtGuard)
     async handleCompleteOrder(@MessageBody() data: { id: string }) {
         await this.ordersService.completeOrder(data.id);
-        this.server.emit('order:completed', { id: data.id });
+        this.server.to(STAFF_ROOM).emit('order:completed', { id: data.id });
     }
 
     @SubscribeMessage('order:getCompleted')
@@ -46,7 +47,7 @@ export class OrdersGateway {
     @UseGuards(WsJwtGuard)
     async handleDeleteOrder(@MessageBody() data: { id: string }) {
         await this.ordersService.deleteOrder(data.id);
-        this.server.emit('order:deleted', { id: data.id });
+        this.server.to(STAFF_ROOM).emit('order:deleted', { id: data.id });
     }
 
     @SubscribeMessage('order:getByTable')

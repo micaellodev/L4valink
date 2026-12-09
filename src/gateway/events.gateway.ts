@@ -7,7 +7,11 @@ import {
 } from '@nestjs/websockets';
 import { Logger, UseGuards } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { WsJwtGuard } from '../auth/ws-jwt.guard';
+
+export const STAFF_ROOM = 'staff';
 
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').filter(Boolean);
 
@@ -23,8 +27,34 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     private readonly logger = new Logger(EventsGateway.name);
 
-    handleConnection(client: Socket) {
+    constructor(
+        private readonly jwtService: JwtService,
+        private readonly configService: ConfigService,
+    ) { }
+
+    // Los clientes con token valido (admin, trabajadores, player) entran a la sala 'staff'.
+    // Los datos sensibles (pedidos, nombres) se emiten solo a esa sala, no a los celulares de la carta.
+    async handleConnection(client: Socket) {
         this.logger.log(`Client connected: ${client.id}`);
+        const raw = client.handshake.auth?.token;
+        if (typeof raw !== 'string' || !raw) return;
+        try {
+            const token = raw.startsWith('Bearer ') ? raw.substring(7) : raw;
+            const payload = await this.jwtService.verifyAsync(token, { secret: this.configService.getOrThrow<string>('JWT_SECRET') });
+            if (payload?.role === 'OWNER' || payload?.role === 'WORKER') {
+                client.data.userId = payload.sub;
+                client.join(STAFF_ROOM);
+            }
+        } catch {
+            // token invalido: queda como cliente publico
+        }
+    }
+
+    // Desconecta todos los sockets de un usuario (por ejemplo, al borrarlo).
+    kickUser(userId: string) {
+        for (const socket of this.server.sockets.sockets.values()) {
+            if (socket.data.userId === userId) socket.disconnect(true);
+        }
     }
 
     handleDisconnect(client: Socket) {
@@ -33,7 +63,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     // Emit events to all clients
     emitNewRequest(song: any) {
-        this.server.emit('new_request', song);
+        this.server.to(STAFF_ROOM).emit('new_request', song);
     }
 
     emitQueueUpdated() {
@@ -72,7 +102,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @SubscribeMessage('playback_progress')
     @UseGuards(WsJwtGuard)
     handlePlaybackProgress(client: Socket, data: any) {
-        this.server.emit('playback_progress', data);
+        this.server.to(STAFF_ROOM).emit('playback_progress', data);
     }
 
     emitTablesUpdate() {

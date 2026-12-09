@@ -1,5 +1,6 @@
 import { Controller, Get, NotFoundException, Param, ParseIntPipe, Redirect, ServiceUnavailableException } from '@nestjs/common';
 import { Public } from '../common/decorators/public.decorator';
+import { MAX_TABLES } from '../common/constants';
 
 // Los QR impresos apuntan a ESTA ruta (la URL del backend). A donde llevan lo decide PUBLIC_MENU_URL:
 // si la carta cambia de direccion se cambia la variable y los QR ya impresos siguen sirviendo.
@@ -22,7 +23,7 @@ export class QrController {
     @Public()
     @Redirect(undefined, 302)
     mesa(@Param('n', ParseIntPipe) n: number) {
-        if (n < 1 || n > 50) throw new NotFoundException();
+        if (n < 1 || n > MAX_TABLES) throw new NotFoundException();
         return { url: `${this.menuUrl}/carta?mesa=${n}` };
     }
 }

@@ -26,6 +26,8 @@ postgresql://user:password@dpg-xxxxx-a.oregon-postgres.render.com/dbname
 
 ### Opción 2: Crear Usuario Manualmente con SQL
 
+> Genera tu propio hash con bcrypt (`bcryptjs`, costo 10). Nunca subas claves ni hashes reales al repositorio.
+
 1. Ve a tu dashboard de Render
 2. Abre el **SQL Editor** de tu base de datos
 3. Ejecuta el script `prisma/manual-seed.sql`:
@@ -35,7 +37,7 @@ INSERT INTO users (id, username, password, role, created_at, updated_at)
 VALUES (
   'admin-001',
   'admin',
-  '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
+  '<HASH_BCRYPT_DE_TU_CLAVE>',
   'OWNER',
   NOW(),
   NOW()
@@ -53,9 +55,6 @@ VALUES (
 ON CONFLICT (id) DO NOTHING;
 ```
 
-**Credenciales:**
-- Usuario: `admin`
-- Contraseña: `admin123`
 
 ### Opción 3: Usar Prisma Studio
 
@@ -67,7 +66,7 @@ ON CONFLICT (id) DO NOTHING;
 
 2. Se abrirá una interfaz web
 3. Crea manualmente:
-   - **User**: username=`admin`, password=`$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy`, role=`OWNER`
+   - **User**: username=`admin`, password=`<HASH_BCRYPT_DE_TU_CLAVE>`, role=`OWNER`
    - **Settings**: id=`1`, venueName=`Karaoke Puerto Maldonado`, isSystemLocked=`false`
 
 ### Opción 4: Permitir Conexiones Externas en Render
@@ -90,7 +89,7 @@ En otra terminal:
 ```bash
 curl -X POST https://l4valink-production.up.railway.app/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin123"}'
+  -d '{"username":"admin","password":"<tu-clave>"}'
 ```
 
 Deberías recibir un JWT token.

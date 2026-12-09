@@ -1,6 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+
+const IMAGE_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 export interface UploadedFileResult {
     key: string;
@@ -51,7 +53,9 @@ export class StorageService {
         file: Express.Multer.File,
         folder = 'menu',
     ): Promise<UploadedFileResult> {
-        const ext = file.originalname.split('.').pop()?.toLowerCase() || 'jpg';
+        // La extension sale del tipo validado, no del nombre que manda el cliente (podria ser .html).
+        const ext = IMAGE_EXT[file.mimetype];
+        if (!ext) throw new BadRequestException('Formato de imagen no permitido');
         const key = `${folder}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
 
         await this.client.send(
@@ -76,6 +80,17 @@ export class StorageService {
             }),
         );
         this.logger.log(`Deleted image from Supabase Storage: ${key}`);
+    }
+
+    // Borra la imagen de una URL publica. Un fallo al limpiar nunca debe romper la operacion principal.
+    async deleteImageByUrl(url?: string | null): Promise<void> {
+        const key = url ? this.extractKeyFromUrl(url) : null;
+        if (!key) return;
+        try {
+            await this.deleteImage(key);
+        } catch (e) {
+            this.logger.warn(`No se pudo borrar la imagen ${key}: ${(e as Error).message}`);
+        }
     }
 
     extractKeyFromUrl(url: string): string | null {

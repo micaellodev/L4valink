@@ -8,7 +8,7 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { QueueModule } from './queue/queue.module';
 import { YouTubeModule } from './youtube/youtube.module';
-import { EventsGateway } from './gateway/events.gateway';
+import { GatewayModule } from './gateway/gateway.module';
 import { PrismaModule } from './prisma.module';
 import { UsersModule } from './users/users.module';
 import { OrdersModule } from './orders/orders.module';
@@ -42,9 +42,9 @@ import { QrController } from './qr/qr.controller';
         MenuModule,
         PromotionsModule,
         PrismaModule,
+        GatewayModule,
     ],
     providers: [
-        EventsGateway,
         SchedulerService,
         {
             provide: APP_GUARD,

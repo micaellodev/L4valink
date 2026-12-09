@@ -16,12 +16,12 @@ export class MenuService {
 
     // ── Categories ───────────────────────────────────────────
 
+    // Lista del panel: incluye los productos ocultos para poder volver a mostrarlos.
     async listCategories() {
         return this.prisma.menuCategory.findMany({
             orderBy: { order: 'asc' },
             include: {
                 items: {
-                    where: { isActive: true },
                     orderBy: { order: 'asc' },
                     include: {
                         variants: {
@@ -86,7 +86,17 @@ export class MenuService {
 
     // ── Items ────────────────────────────────────────────────
 
+    // Dos productos con el mismo nombre harian ambiguo el precio al pedir (el pedido se resuelve por nombre).
+    private async assertUniqueItemName(name: string, exceptId?: string) {
+        const dup = await this.prisma.menuItem.findFirst({
+            where: { name: { equals: name.trim(), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+            select: { id: true },
+        });
+        if (dup) throw new ConflictException('Ya existe un producto con ese nombre');
+    }
+
     async createItem(dto: CreateItemDto) {
+        await this.assertUniqueItemName(dto.name);
         const category = await this.prisma.menuCategory.findUnique({
             where: { id: dto.categoryId },
         });
@@ -106,6 +116,7 @@ export class MenuService {
     async updateItem(id: string, dto: UpdateItemDto) {
         const item = await this.prisma.menuItem.findUnique({ where: { id } });
         if (!item) throw new NotFoundException('Producto no encontrado');
+        if (dto.name) await this.assertUniqueItemName(dto.name, id);
 
         if (dto.categoryId) {
             const category = await this.prisma.menuCategory.findUnique({
@@ -127,28 +138,10 @@ export class MenuService {
         });
         if (!item) throw new NotFoundException('Producto no encontrado');
 
-        if (item.imageUrl) {
-            const key = this.storage.extractKeyFromUrl(item.imageUrl);
-            if (key) {
-                try {
-                    await this.storage.deleteImage(key);
-                } catch {
-                    // Ignore cleanup errors
-                }
-            }
-        }
+        await this.storage.deleteImageByUrl(item.imageUrl);
 
         for (const variant of item.variants) {
-            if (variant.imageUrl) {
-                const key = this.storage.extractKeyFromUrl(variant.imageUrl);
-                if (key) {
-                    try {
-                        await this.storage.deleteImage(key);
-                    } catch {
-                        // Ignore cleanup errors
-                    }
-                }
-            }
+            await this.storage.deleteImageByUrl(variant.imageUrl);
         }
 
         return this.prisma.menuItem.delete({ where: { id } });
@@ -184,16 +177,7 @@ export class MenuService {
         const variant = await this.prisma.menuItemVariant.findUnique({ where: { id } });
         if (!variant) throw new NotFoundException('Variante no encontrada');
 
-        if (variant.imageUrl) {
-            const key = this.storage.extractKeyFromUrl(variant.imageUrl);
-            if (key) {
-                try {
-                    await this.storage.deleteImage(key);
-                } catch {
-                    // Ignore cleanup errors
-                }
-            }
-        }
+        await this.storage.deleteImageByUrl(variant.imageUrl);
 
         return this.prisma.menuItemVariant.delete({ where: { id } });
     }
@@ -204,16 +188,7 @@ export class MenuService {
 
         const result = await this.storage.uploadImage(file, 'menu');
 
-        if (variant.imageUrl) {
-            const oldKey = this.storage.extractKeyFromUrl(variant.imageUrl);
-            if (oldKey) {
-                try {
-                    await this.storage.deleteImage(oldKey);
-                } catch {
-                    // Ignore cleanup errors
-                }
-            }
-        }
+        await this.storage.deleteImageByUrl(variant.imageUrl);
 
         return this.prisma.menuItemVariant.update({
             where: { id },
@@ -233,16 +208,7 @@ export class MenuService {
         const result = await this.storage.uploadImage(file, 'menu');
 
         // Delete previous image if present
-        if (item.imageUrl) {
-            const oldKey = this.storage.extractKeyFromUrl(item.imageUrl);
-            if (oldKey) {
-                try {
-                    await this.storage.deleteImage(oldKey);
-                } catch {
-                    // Ignore cleanup errors
-                }
-            }
-        }
+        await this.storage.deleteImageByUrl(item.imageUrl);
 
         return this.prisma.menuItem.update({
             where: { id },

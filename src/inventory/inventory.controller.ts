@@ -1,5 +1,5 @@
 import {
-    Controller, Get, Post, Delete, Body, Param, Query, HttpCode, HttpStatus, UseGuards, Request,
+    BadRequestException, Controller, Get, Post, Delete, Body, Param, Query, HttpCode, HttpStatus, UseGuards, Request,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { InventoryService } from './inventory.service';
@@ -37,6 +37,7 @@ export class InventoryController {
     @Get('daily')
     @Roles(UserRole.OWNER, UserRole.WORKER)
     getDailyInventory(@Query('date') date: string) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) throw new BadRequestException('date debe ser AAAA-MM-DD');
         return this.inventoryService.getDailyInventory(date);
     }
 

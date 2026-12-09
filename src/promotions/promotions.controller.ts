@@ -75,7 +75,7 @@ export class PromotionsController {
             new ParseFilePipe({
                 validators: [
                     new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024, message: 'La imagen debe pesar menos de 5MB' }),
-                    new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp)/ }),
+                    new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp)$/ }),
                 ],
             }),
         )

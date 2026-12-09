@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -13,10 +13,13 @@ import { WsJwtGuard } from './ws-jwt.guard';
         ConfigModule,
         JwtModule.registerAsync({
             imports: [ConfigModule],
-            useFactory: (configService: ConfigService) => ({
-                secret: configService.getOrThrow<string>('JWT_SECRET'),
-                signOptions: { expiresIn: '12h' },
-            }),
+            useFactory: (configService: ConfigService) => {
+                const secret = configService.getOrThrow<string>('JWT_SECRET');
+                if (secret.length < 32 || /change-me/i.test(secret)) {
+                    new Logger('Auth').warn('JWT_SECRET es corto o de ejemplo: usa una clave aleatoria de 32+ caracteres (cualquiera que la conozca puede fabricar tokens de dueno).');
+                }
+                return { secret, signOptions: { expiresIn: '24h' } };
+            },
             inject: [ConfigService],
         }),
     ],

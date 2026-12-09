@@ -5,7 +5,8 @@ import { EventsGateway } from '../gateway/events.gateway';
 
 describe('QueueService', () => {
     let service: QueueService;
-    let prisma: jest.Mocked<Partial<PrismaService>>;
+    // any: el mock de PrismaClient es demasiado grande para tiparlo a mano
+    let prisma: any;
     let eventsGateway: jest.Mocked<Partial<EventsGateway>>;
 
     beforeEach(async () => {
@@ -14,11 +15,12 @@ describe('QueueService', () => {
                 findFirst: jest.fn(),
                 create: jest.fn(),
                 update: jest.fn(),
+                count: jest.fn().mockResolvedValue(0),
             },
         };
 
         prisma = {
-            $transaction: jest.fn(async (callback) => callback(txMock)),
+            $transaction: jest.fn(async (callback: any) => callback(txMock)),
             assertOpen: jest.fn().mockResolvedValue(undefined),
             queueItem: {
                 update: jest.fn(),
@@ -28,6 +30,11 @@ describe('QueueService', () => {
                 delete: jest.fn(),
                 create: jest.fn(),
             } as unknown as PrismaService['queueItem'],
+            settings: {
+                findFirst: jest.fn().mockResolvedValue({ id: 's1', timerEnabled: true, autoplayEnabled: false }),
+                update: jest.fn(),
+                create: jest.fn(),
+            } as unknown as PrismaService['settings'],
         };
 
         eventsGateway = {
@@ -53,16 +60,16 @@ describe('QueueService', () => {
     });
 
     describe('timer and autoplay settings', () => {
-        it('should toggle timer state', () => {
-            expect(service.getTimerEnabled()).toBe(true);
-            service.setTimerEnabled(false);
-            expect(service.getTimerEnabled()).toBe(false);
+        it('reads and saves the timer in Settings', async () => {
+            expect(await service.getTimerEnabled()).toBe(true);
+            await service.setTimerEnabled(false);
+            expect(prisma.settings.update).toHaveBeenCalledWith({ where: { id: 's1' }, data: { timerEnabled: false } });
         });
 
-        it('should toggle autoplay state', () => {
-            expect(service.getAutoplayEnabled()).toBe(false);
-            service.setAutoplayEnabled(true);
-            expect(service.getAutoplayEnabled()).toBe(true);
+        it('reads and saves autoplay in Settings', async () => {
+            expect(await service.getAutoplayEnabled()).toBe(false);
+            await service.setAutoplayEnabled(true);
+            expect(prisma.settings.update).toHaveBeenCalledWith({ where: { id: 's1' }, data: { autoplayEnabled: true } });
         });
     });
 
@@ -89,6 +96,20 @@ describe('QueueService', () => {
                 }),
             });
             expect(result).toEqual({ id: 'song-1', order: 6 });
+        });
+
+        const song = { youtubeId: 'abc123', title: 'T', channelTitle: 'C', duration: '3:30', requestedByTable: 1 };
+
+        it('rechaza una cancion que ya esta en la cola', async () => {
+            const txMock = (service as unknown as { txMock: { queueItem: { count: jest.Mock } } }).txMock;
+            txMock.queueItem.count.mockResolvedValueOnce(1);
+            await expect(service.requestSong(song)).rejects.toThrow('ya esta en la cola');
+        });
+
+        it('rechaza si la mesa ya tiene 5 pendientes', async () => {
+            const txMock = (service as unknown as { txMock: { queueItem: { count: jest.Mock } } }).txMock;
+            txMock.queueItem.count.mockResolvedValueOnce(0).mockResolvedValueOnce(5);
+            await expect(service.requestSong(song)).rejects.toThrow('5 canciones');
         });
     });
 

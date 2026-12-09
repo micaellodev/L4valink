@@ -1,7 +1,9 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards, Request, Query } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards, Request } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { TableNumberPipe } from '../common/pipes/table-number.pipe';
+import { YouTubeIdPipe } from '../common/pipes/youtube-id.pipe';
 import { UserRole } from '@prisma/client';
 import { QueueService } from './queue.service';
-import { OrdersService } from '../orders/orders.service';
 import { EventsGateway } from '../gateway/events.gateway';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -20,12 +22,12 @@ export class QueueController {
     constructor(
         private queueService: QueueService,
         private eventsGateway: EventsGateway,
-        private ordersService: OrdersService,
         private youtubeService: YouTubeService,
     ) { }
 
     @Post('request')
     @Public()
+    @Throttle({ default: { limit: 20, ttl: 60000 } })
     async requestSong(@Body() body: RequestSongDto) {
         const song = await this.queueService.requestSong(body);
         this.eventsGateway.emitNewRequest(song);
@@ -83,13 +85,8 @@ export class QueueController {
 
     @Post('table/:id/reset')
     @Roles(UserRole.OWNER, UserRole.WORKER)
-    async resetTable(@Param('id') id: string, @Request() req) {
-        const tableNumber = parseInt(id);
-        const closedBy = req.user.username;
-        await this.queueService.resetTable(tableNumber, closedBy);
-        await this.ordersService.closeTable(tableNumber);
-        this.eventsGateway.emitResetTable(tableNumber);
-        return { success: true };
+    async resetTable(@Param('id', TableNumberPipe) tableNumber: number, @Request() req) {
+        return this.queueService.resetTable(tableNumber, req.user.username);
     }
 
     @Get('stats')
@@ -143,16 +140,14 @@ export class QueueController {
 
     @Post('table/join')
     @Public()
+    @Throttle({ default: { limit: 20, ttl: 60000 } })
     async joinTable(@Body() body: JoinTableDto) {
-        const session = await this.queueService.joinTable(body.tableNumber, body.userName);
-        this.eventsGateway.emitTablesUpdate();
-        return session;
+        return this.queueService.joinTable(body.tableNumber, body.userName);
     }
 
     @Get('table/:id/session')
     @Public()
-    async getTableSession(@Param('id') id: string) {
-        const tableNumber = parseInt(id);
+    async getTableSession(@Param('id', TableNumberPipe) tableNumber: number) {
         const session = await this.queueService.getTableSession(tableNumber);
         return session || { userName: null };
     }
@@ -166,13 +161,13 @@ export class QueueController {
     @Get('timer')
     @Public()
     async getTimerEnabled() {
-        return { enabled: this.queueService.getTimerEnabled() };
+        return { enabled: await this.queueService.getTimerEnabled() };
     }
 
     @Post('timer')
     @Roles(UserRole.OWNER, UserRole.WORKER)
     async setTimerEnabled(@Body() body: ToggleSettingDto) {
-        const enabled = this.queueService.setTimerEnabled(body.enabled);
+        const enabled = await this.queueService.setTimerEnabled(body.enabled);
         this.eventsGateway.emitTimerUpdate(enabled);
         return { enabled };
     }
@@ -180,20 +175,21 @@ export class QueueController {
     @Get('autoplay')
     @Public()
     async getAutoplayEnabled() {
-        return { enabled: this.queueService.getAutoplayEnabled() };
+        return { enabled: await this.queueService.getAutoplayEnabled() };
     }
 
     @Post('autoplay')
     @Roles(UserRole.OWNER, UserRole.WORKER)
     async setAutoplayEnabled(@Body() body: ToggleSettingDto) {
-        const enabled = this.queueService.setAutoplayEnabled(body.enabled);
+        const enabled = await this.queueService.setAutoplayEnabled(body.enabled);
         this.eventsGateway.emitQueueUpdated();
         return { enabled };
     }
 
+    // Solo personal (lo usa el player): recorre nodos externos y puede tardar; publico seria una puerta para saturar el servidor.
     @Get('autoplay-next/:id')
-    @Public()
-    async getAutoplayNext(@Param('id') id: string) {
+    @Roles(UserRole.OWNER, UserRole.WORKER)
+    async getAutoplayNext(@Param('id', YouTubeIdPipe) id: string) {
         return this.youtubeService.getAutoplayNext(id);
     }
 

@@ -1,11 +1,12 @@
 import { IsInt, IsString, IsOptional, ValidateNested, ArrayMinSize, ArrayMaxSize, Min, Max, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { OrderItemDto } from './order-item.dto';
+import { MAX_TABLES } from '../../common/constants';
 
 export class CreateOrderDto {
     @IsInt()
     @Min(1)
-    @Max(50)
+    @Max(MAX_TABLES)
     tableNumber: number;
 
     @IsOptional()

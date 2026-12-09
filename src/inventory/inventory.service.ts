@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 
 @Injectable()
@@ -46,6 +46,12 @@ export class InventoryService {
         submittedBy: string,
     ) {
         const day = new Date(date);
+        if (Number.isNaN(day.getTime())) throw new BadRequestException('Fecha invalida');
+
+        // Un producto que ya no existe daria un error de clave foranea (500): se avisa con 404.
+        const ids = [...new Set(entries.map(e => e.productId))];
+        const found = await this.prisma.inventoryProduct.count({ where: { id: { in: ids } } });
+        if (found !== ids.length) throw new NotFoundException('Hay productos que ya no existen. Recarga el inventario.');
 
         return this.prisma.$transaction(
             entries.map(entry =>

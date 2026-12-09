@@ -2,6 +2,25 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import YouTube from 'youtube-sr';
 
+// Los nodos salen de paginas externas: solo https hacia hosts publicos (nada de IPs ni redes privadas) y con tope.
+const MAX_NODES = 20;
+function isPublicHttpsUrl(raw: string): boolean {
+    try {
+        const u = new URL(raw);
+        const h = u.hostname;
+        if (u.protocol !== 'https:' || !h.includes('.') || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return false;
+        return !/^[\d.]+$/.test(h) && !h.includes(':');
+    } catch {
+        return false;
+    }
+}
+
+const KARAOKE_WORDS = ['karaoke', 'instrumental', 'pista', 'letra', 'lyrics', 'off vocal', 'backing track'];
+const isKaraokeTitle = (title?: string) => {
+    const t = (title ?? '').toLowerCase();
+    return KARAOKE_WORDS.some((w) => t.includes(w));
+};
+
 interface InvidiousVideo {
     type: string;
     videoId: string;
@@ -32,6 +51,7 @@ export class YouTubeService {
     private PIPED_NODES: string[];
     private readonly YOUTUBE_API_KEY: string | undefined;
     private readonly CACHE_TTL_MS = 5 * 60 * 1000;
+    private readonly MAX_CACHE_ENTRIES = 500;
     private readonly SEARCH_VARIANTS = ['karaoke', 'instrumental', 'lyrics', 'pista', 'off vocal'];
 
     private searchCache = new Map<string, { results: any[]; timestamp: number }>();
@@ -177,8 +197,8 @@ export class YouTubeService {
                 const matches = html.matchAll(/href="(https?:\/\/[^"]+)"/g);
                 for (const match of matches) {
                     const url = match[1].replace(/\/$/, '');
-                    if (url.startsWith('http') && !url.includes('onion') && !url.includes('i2p') && !url.includes('ygg')) {
-                        if (!newInvidious.includes(url)) newInvidious.push(url);
+                    if (isPublicHttpsUrl(url) && !url.includes('onion') && !url.includes('i2p') && !url.includes('ygg')) {
+                        if (!newInvidious.includes(url) && newInvidious.length < MAX_NODES) newInvidious.push(url);
                     }
                 }
             }
@@ -196,8 +216,8 @@ export class YouTubeService {
                 const matches = text.matchAll(/\|\s*([^|]+)\s*\|\s*(https:\/\/[^\s|]+)\s*\|/g);
                 for (const match of matches) {
                     const url = match[2].replace(/\/$/, '');
-                    if (url.startsWith('https://pipedapi') || url.startsWith('https://api.piped')) {
-                        if (!newPiped.includes(url)) newPiped.push(url);
+                    if (isPublicHttpsUrl(url) && (url.startsWith('https://pipedapi') || url.startsWith('https://api.piped'))) {
+                        if (!newPiped.includes(url) && newPiped.length < MAX_NODES) newPiped.push(url);
                     }
                 }
             }
@@ -275,6 +295,16 @@ export class YouTubeService {
 
     private setCache(query: string, isUnrestricted: boolean, results: any[]): void {
         const key = this.getCacheKey(query, isUnrestricted);
+        // Tope de memoria: /youtube/search es publico y cada texto distinto agregaria una entrada para siempre.
+        if (this.searchCache.size >= this.MAX_CACHE_ENTRIES) {
+            const now = Date.now();
+            for (const [k, v] of this.searchCache) {
+                if (now - v.timestamp >= this.CACHE_TTL_MS) this.searchCache.delete(k);
+            }
+            if (this.searchCache.size >= this.MAX_CACHE_ENTRIES) {
+                this.searchCache.delete(this.searchCache.keys().next().value as string);
+            }
+        }
         this.searchCache.set(key, { results, timestamp: Date.now() });
     }
 
@@ -326,16 +356,7 @@ export class YouTubeService {
                 safeSearch: !isUnrestricted
             });
 
-            const filteredVideos = isUnrestricted ? videos : videos.filter(video => {
-                const title = video.title?.toLowerCase() || '';
-                return title.includes('karaoke') ||
-                    title.includes('instrumental') ||
-                    title.includes('pista') ||
-                    title.includes('letra') ||
-                    title.includes('lyrics') ||
-                    title.includes('off vocal') ||
-                    title.includes('backing track');
-            });
+            const filteredVideos = isUnrestricted ? videos : videos.filter(video => isKaraokeTitle(video.title));
 
             return filteredVideos.slice(0, 10).map(video => ({
                 id: video.id,
@@ -363,7 +384,9 @@ export class YouTubeService {
                 if (!response.ok) continue;
 
                 const data = await response.json() as InvidiousVideo[];
-                const fallbackVideos = data.filter((item) => item.type === 'video').slice(0, 10);
+                const fallbackVideos = data
+                    .filter((item) => item.type === 'video' && (isUnrestricted || isKaraokeTitle(item.title)))
+                    .slice(0, 10);
 
                 if (fallbackVideos.length > 0) {
                     this.logger.log(`¡Rescate exitoso usando ${node}!`);
@@ -398,7 +421,7 @@ export class YouTubeService {
 
         try {
             const searchQuery = encodeURIComponent(query);
-            const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=20&q=${searchQuery}&key=${this.YOUTUBE_API_KEY}`;
+            const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=20&q=${searchQuery}${isUnrestricted ? '' : '&safeSearch=strict'}&key=${this.YOUTUBE_API_KEY}`;
             const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
             if (!res.ok) {
                 this.logger.warn(`[YouTube Data API] Error ${res.status}: ${await res.text()}`);
@@ -413,16 +436,7 @@ export class YouTubeService {
 
             let filtered = data.items;
             if (!isUnrestricted) {
-                filtered = data.items.filter((item) => {
-                    const title = item.snippet.title.toLowerCase();
-                    return title.includes('karaoke') ||
-                        title.includes('instrumental') ||
-                        title.includes('pista') ||
-                        title.includes('letra') ||
-                        title.includes('lyrics') ||
-                        title.includes('off vocal') ||
-                        title.includes('backing track');
-                });
+                filtered = data.items.filter((item) => isKaraokeTitle(item.snippet.title));
             }
 
             // Obtenemos duraciones con otra llamada

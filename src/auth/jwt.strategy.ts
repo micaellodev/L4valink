@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { PrismaService } from '../prisma.service';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
@@ -11,7 +12,7 @@ export interface JwtPayload {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-    constructor(configService: ConfigService) {
+    constructor(configService: ConfigService, private prisma: PrismaService) {
         super({
             jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
             ignoreExpiration: false,
@@ -20,6 +21,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     async validate(payload: JwtPayload) {
-        return { userId: payload.sub, username: payload.username, role: payload.role };
+        // Consulta la base: un usuario borrado pierde el acceso al instante y el rol sale de la base, no del token.
+        const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, username: true, role: true } });
+        if (!user) throw new UnauthorizedException();
+        return { userId: user.id, username: user.username, role: user.role };
     }
 }

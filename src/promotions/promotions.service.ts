@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { CreatePromotionDto } from './dto/create-promotion.dto';
@@ -38,7 +38,17 @@ export class PromotionsService {
         });
     }
 
+    // El pedido se resuelve por titulo: dos promociones con el mismo titulo se pisarian el precio.
+    private async assertUniqueTitle(title: string, exceptId?: string) {
+        const dup = await this.prisma.promotion.findFirst({
+            where: { title: { equals: title.trim(), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+            select: { id: true },
+        });
+        if (dup) throw new ConflictException('Ya existe una promocion con ese titulo');
+    }
+
     async create(dto: CreatePromotionDto) {
+        await this.assertUniqueTitle(dto.title);
         const promotion = await this.prisma.promotion.create({
             data: {
                 title: dto.title,
@@ -69,6 +79,7 @@ export class PromotionsService {
     async update(id: string, dto: UpdatePromotionDto) {
         const promotion = await this.prisma.promotion.findUnique({ where: { id } });
         if (!promotion) throw new NotFoundException('Promoción no encontrada');
+        if (dto.title) await this.assertUniqueTitle(dto.title, id);
 
         const { menuItemIds, ...rest } = dto;
 
@@ -99,16 +110,7 @@ export class PromotionsService {
         const promotion = await this.prisma.promotion.findUnique({ where: { id } });
         if (!promotion) throw new NotFoundException('Promoción no encontrada');
 
-        if (promotion.imageUrl) {
-            const key = this.storage.extractKeyFromUrl(promotion.imageUrl);
-            if (key) {
-                try {
-                    await this.storage.deleteImage(key);
-                } catch {
-                    // ignore cleanup errors
-                }
-            }
-        }
+        await this.storage.deleteImageByUrl(promotion.imageUrl);
 
         return this.prisma.promotion.delete({ where: { id } });
     }
@@ -119,16 +121,7 @@ export class PromotionsService {
 
         const result = await this.storage.uploadImage(file, 'promotions');
 
-        if (promotion.imageUrl) {
-            const oldKey = this.storage.extractKeyFromUrl(promotion.imageUrl);
-            if (oldKey) {
-                try {
-                    await this.storage.deleteImage(oldKey);
-                } catch {
-                    // ignore cleanup errors
-                }
-            }
-        }
+        await this.storage.deleteImageByUrl(promotion.imageUrl);
 
         return this.prisma.promotion.update({
             where: { id },
