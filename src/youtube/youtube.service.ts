@@ -505,19 +505,26 @@ export class YouTubeService {
     // 'unavailable' solo si YouTube lo dice de forma definitiva: 404 = no existe o es privado, 401 = el dueno bloqueo reproducirlo fuera de YouTube.
     // 'unknown' (YouTube no respondio y la API/los nodos tampoco confirman) NO es motivo para borrar: el reproductor salta los que fallen.
     async checkPlayable(videoId: string): Promise<'ok' | 'unavailable' | 'unknown'> {
+        let status: number | string = 'sin respuesta';
         try {
             const res = await fetch(
                 `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
                 { signal: AbortSignal.timeout(5000) }
             );
-            if (res.ok) return 'ok';
-            if (res.status === 401 || res.status === 404) return 'unavailable';
+            status = res.status;
+            if (res.ok) return this.playableResult(videoId, status, 'ok');
+            if (res.status === 401 || res.status === 404) return this.playableResult(videoId, status, 'unavailable');
         } catch (err) {
-            this.logger.debug(`[Playable] oEmbed fallo para ${videoId}: ${err.message}`);
+            status = `error: ${err.message}`;
         }
         // oEmbed no dio respuesta clara: API oficial (si hay clave) y nodos confirman que existe.
         const verify = await this.verifyVideo(videoId).catch(() => null);
-        return verify?.available ? 'ok' : 'unknown';
+        return this.playableResult(videoId, status, verify?.available ? 'ok' : 'unknown', verify?.method);
+    }
+
+    private playableResult<T extends 'ok' | 'unavailable' | 'unknown'>(videoId: string, oembed: number | string, result: T, via?: string): T {
+        this.logger.log(`[Playable] ${videoId}: oEmbed=${oembed}${via ? `, via=${via}` : ''} -> ${result}`);
+        return result;
     }
 
     async verifyVideo(videoId: string): Promise<{ available: boolean; title?: string; duration?: string; reason?: string; method?: string }> {
