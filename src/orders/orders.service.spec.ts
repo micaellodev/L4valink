@@ -5,7 +5,6 @@ const dto = (items: Array<{ name: string; quantity: number }>) => ({ tableNumber
 
 const build = (repeated: unknown = null) => {
     const prisma = {
-        assertOpen: jest.fn(),
         menuItem: { findMany: jest.fn().mockResolvedValue([{ name: 'Mojito', price: 22, variants: [] }]) },
         promotion: { findMany: jest.fn().mockResolvedValue([]) },
         order: {

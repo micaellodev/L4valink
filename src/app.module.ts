@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
-import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
@@ -12,7 +11,6 @@ import { GatewayModule } from './gateway/gateway.module';
 import { PrismaModule } from './prisma.module';
 import { UsersModule } from './users/users.module';
 import { OrdersModule } from './orders/orders.module';
-import { SchedulerService } from './scheduler/scheduler.service';
 import { InventoryModule } from './inventory/inventory.module';
 import { HealthModule } from './health/health.module';
 import { StorageModule } from './storage/storage.module';
@@ -30,7 +28,6 @@ import { QrController } from './qr/qr.controller';
                 limit: 600,
             },
         ]),
-        ScheduleModule.forRoot(),
         AuthModule,
         QueueModule,
         YouTubeModule,
@@ -45,7 +42,6 @@ import { QrController } from './qr/qr.controller';
         GatewayModule,
     ],
     providers: [
-        SchedulerService,
         {
             provide: APP_GUARD,
             useClass: ThrottlerGuard,

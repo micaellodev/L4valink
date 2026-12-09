@@ -70,7 +70,6 @@ export class QueueService {
         requestedBy?: string;
         comments?: string;
     }) {
-        await this.prisma.assertOpen();
         return this.serializable(async (tx) => {
             // Anti-spam: una cancion no se repite mientras siga en la cola, y cada mesa tiene un maximo de pendientes.
             const active = { in: ['PENDING', 'APPROVED', 'PLAYING'] as QueueStatus[] };
